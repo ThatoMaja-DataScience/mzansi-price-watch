@@ -31,28 +31,15 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    # MinIO stopped publishing its official images in 2025. pgsty/minio is a maintained,
+    # MinIO-compatible community build (same env vars, same S3 API, console included).
+    image: pgsty/minio:latest
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio-secret}
     ports: ["9000:9000", "9001:9001"]
     volumes: [miniodata:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 10
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      /bin/sh -c "mc alias set local http://minio:9000 $${MINIO_ROOT_USER:-minio} $${MINIO_ROOT_PASSWORD:-minio-secret}
-      && mc mb --ignore-existing local/price-watch-lake"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio-secret}
 
   airflow:
     build: { context: ., dockerfile: docker/airflow/Dockerfile }
@@ -76,7 +63,7 @@ services:
       - ./config:/opt/price_watch/config
     depends_on:
       postgres: { condition: service_healthy }
-      minio-init: { condition: service_completed_successfully }
+      minio: { condition: service_started }
 
   dashboard:
     image: python:3.12-slim

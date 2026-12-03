@@ -97,6 +97,18 @@ class S3Lake(Lake):
 
         self.bucket = bucket
         self.s3 = boto3.client("s3", endpoint_url=endpoint_url)
+        self._ensure_bucket()
+
+    def _ensure_bucket(self) -> None:
+        """Create the bucket on first use, so no separate init container is needed."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self.s3.head_bucket(Bucket=self.bucket)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in ("404", "NoSuchBucket"):
+                raise
+            self.s3.create_bucket(Bucket=self.bucket)
 
     def put_bytes(self, key: str, data: bytes) -> str:
         self.s3.put_object(Bucket=self.bucket, Key=key, Body=data)

@@ -59,7 +59,7 @@ flowchart LR
 | Layer | Tooling | What it shows an employer |
 |---|---|---|
 | Ingestion | `requests`, `tenacity`, `pydantic` | API pagination, retries with back-off, polite rate limiting, schema-change detection, validation with reject tracking |
-| Lake | MinIO (S3 API), Parquet, Hive partitions | Raw/curated zones, replayability, cloud-portable storage |
+| Lake | MinIO-compatible S3 (pgsty/minio), Parquet, Hive partitions | Raw/curated zones, replayability, cloud-portable storage |
 | Load | Postgres, `psycopg2` | Idempotent loads (delete + insert in one transaction), load auditing |
 | Transform | dbt Core | Staging → intermediate → marts, incremental fact, SCD type 2, snapshots, 30+ data tests, source freshness, exposures, docs and lineage |
 | Orchestration | Airflow 3 (TaskFlow API) | Scheduling, retries, task isolation, re-runnable steps |
@@ -143,7 +143,7 @@ Short write-ups of the trade-offs are in [`docs/adr/`](docs/adr):
 ## Testing
 
 ```bash
-make test     # 15 pytest tests; integration tests run when PW_PG_DSN is set
+make test     # 17 pytest tests; integration tests run when PW_PG_DSN is set
 make lint
 make demo     # full dbt build + 30+ data tests on 35 days of synthetic data
 ```
