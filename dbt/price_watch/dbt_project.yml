@@ -1,0 +1,40 @@
+name: price_watch
+version: "0.1.0"
+config-version: 2
+profile: price_watch
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Synthetic demo rows (source = takealot_synthetic) are excluded unless this is true.
+  include_synthetic: false
+  # Look-back window used to judge whether a "was" price was ever really charged.
+  reference_window_days: 30
+  # Minimum days of history before a discount verdict is given.
+  min_history_days: 7
+
+models:
+  price_watch:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  price_watch:
+    +schema: reference
+
+snapshots:
+  price_watch:
+    +target_schema: snapshots

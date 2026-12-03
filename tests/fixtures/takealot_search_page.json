@@ -1,0 +1,75 @@
+{
+  "sections": {
+    "products": {
+      "name": "products",
+      "results": [
+        {
+          "type": "product_views",
+          "product_views": {
+            "badges": {"entries": [{"type": "saving", "value": "33% off"}], "promotion_id": 129636},
+            "core": {
+              "id": 98945485,
+              "title": "Russell Hobbs Digital 9L Air Fryer - RHAF09S",
+              "slug": "russell-hobbs-digital-9l-air-fryer-rhaf09s",
+              "subtitle": "Smart pause function",
+              "brand": "Russell Hobbs",
+              "star_rating": 4.8,
+              "reviews": 2327
+            },
+            "review_summary": {"star_rating": 4.8, "review_count": 2327},
+            "buybox_summary": {
+              "listing_price": 1499,
+              "pretty_price": "R 999",
+              "prices": [999],
+              "saving": "33%",
+              "product_id": 224000182,
+              "tsin": 100366962,
+              "is_preorder": false
+            },
+            "stock_availability_summary": {
+              "status": "In stock",
+              "is_in_stock": true,
+              "distribution_centres": ["JHB", "CPT", "DBN"]
+            }
+          }
+        },
+        {
+          "type": "product_views",
+          "product_views": {
+            "badges": {"entries": []},
+            "core": {
+              "id": 100270202,
+              "title": "Hisense 10L Dual Heating Air Fryer",
+              "slug": "hisense-10l-dual-heating-air-fryer",
+              "subtitle": "",
+              "brand": "Hisense"
+            },
+            "review_summary": {"star_rating": 4.9, "review_count": 499},
+            "buybox_summary": {
+              "listing_price": 1099,
+              "prices": [1099, 1299],
+              "saving": null,
+              "product_id": 226726849,
+              "tsin": 101862729,
+              "is_preorder": false
+            },
+            "stock_availability_summary": {
+              "status": "Ships in 5 - 7 work days",
+              "is_in_stock": false,
+              "distribution_centres": []
+            }
+          }
+        },
+        {
+          "type": "product_views",
+          "product_views": {
+            "core": {"id": 555, "title": "Listing with no price yet", "slug": "no-price", "brand": "X"},
+            "buybox_summary": {"prices": []},
+            "stock_availability_summary": {"status": "Out of stock", "is_in_stock": false}
+          }
+        }
+      ],
+      "paging": {"next_is_after": "WzE1Ljg0LDkwODAyODIwXQ", "previous_is_before": "", "total_num_found": 763}
+    }
+  }
+}

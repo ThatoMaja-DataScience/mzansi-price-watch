@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: stg_listings
+    description: Typed, renamed listings. Synthetic demo rows are included only when var include_synthetic is true.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [source, snapshot_date, search_term, plid]
+    columns:
+      - name: product_key
+        description: Surrogate key, source + PLID.
+        data_tests: [not_null]
+      - name: selling_price
+        data_tests: [not_null, positive]
+      - name: claimed_discount_pct
+        description: Discount implied by the crossed-out "was" price, as Takealot advertises it.
+        data_tests:
+          - between:
+              arguments: { min_value: 0, max_value: 100 }

@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: warehouse
+          POSTGRES_PASSWORD: warehouse
+          POSTGRES_DB: warehouse
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U warehouse" --health-interval 5s --health-retries 10
+    env:
+      PW_PG_DSN: postgresql://warehouse:warehouse@localhost:5432/warehouse
+      PW_LAKE_BACKEND: local
+      PW_LAKE_ROOT: ${{ github.workspace }}/.ci-lake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev,dbt]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Unit + integration tests
+        run: pytest -q
+
+      - name: Load 35 days of synthetic history (no network needed)
+        run: price-watch demo --days 35
+
+      - name: dbt build (models, snapshot, all data tests)
+        working-directory: dbt/price_watch
+        run: |
+          dbt build --profiles-dir . --vars '{include_synthetic: true}'
+          # Second run proves the incremental model and snapshot are idempotent.
+          dbt build --profiles-dir . --vars '{include_synthetic: true}'
+
+      - name: Check discount verdicts match the designed scenarios
+        run: |
+          psql "$PW_PG_DSN" -v ON_ERROR_STOP=1 -c "
+            do \$\$ begin
+              if (select count(distinct verdict) from marts.mart_discount_integrity
+                  where snapshot_date = (select max(snapshot_date) from marts.mart_discount_integrity)) <> 3
+              then raise exception 'expected 3 verdict types on the latest day'; end if;
+            end \$\$;"
+
+      - name: Parse the Airflow DAG
+        run: |
+          pip install "apache-airflow==3.1.0" apache-airflow-providers-standard \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.1.0/constraints-3.12.txt"
+          python -c "from airflow.models.dagbag import DagBag; b = DagBag('dags', include_examples=False); assert not b.import_errors, b.import_errors; print(list(b.dags))"

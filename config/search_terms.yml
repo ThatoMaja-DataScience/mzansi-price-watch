@@ -1,0 +1,28 @@
+# Search terms the pipeline tracks every day.
+# Each term is mapped to a category so prices can be compared across the basket.
+# Keep the list small: about 20 terms x 3 pages x 36 products is roughly 2,000 listings a day,
+# which is plenty for analysis and keeps the load on Takealot negligible.
+source: takealot
+max_pages_per_term: 3
+
+terms:
+  - { term: "air fryer",          category: "Small Appliances" }
+  - { term: "kettle",             category: "Small Appliances" }
+  - { term: "microwave",          category: "Small Appliances" }
+  - { term: "coffee machine",     category: "Small Appliances" }
+  - { term: "smart tv",           category: "TV & Audio" }
+  - { term: "bluetooth speaker",  category: "TV & Audio" }
+  - { term: "wireless earbuds",   category: "TV & Audio" }
+  - { term: "laptop",             category: "Computers" }
+  - { term: "monitor",            category: "Computers" }
+  - { term: "smartphone",         category: "Cellphones" }
+  - { term: "power bank",         category: "Cellphones" }
+  - { term: "inverter",           category: "Load-shedding Essentials" }
+  - { term: "rechargeable lamp",  category: "Load-shedding Essentials" }
+  - { term: "gas stove",          category: "Load-shedding Essentials" }
+  - { term: "nappies",            category: "Baby" }
+  - { term: "baby formula",       category: "Baby" }
+  - { term: "running shoes",      category: "Fashion" }
+  - { term: "school bag",         category: "Back to School" }
+  - { term: "lego",               category: "Toys" }
+  - { term: "playstation 5",      category: "Gaming" }

@@ -1,0 +1,17 @@
+version: 2
+
+exposures:
+  - name: price_watch_dashboard
+    label: Mzansi Price Watch dashboard
+    type: dashboard
+    maturity: medium
+    url: http://localhost:8501
+    description: Streamlit app showing price trends and discount-integrity verdicts.
+    depends_on:
+      - ref('mart_category_daily')
+      - ref('mart_discount_integrity')
+      - ref('dim_products')
+      - ref('dim_price_history')
+      - ref('fct_daily_prices')
+    owner:
+      name: Thato Maja

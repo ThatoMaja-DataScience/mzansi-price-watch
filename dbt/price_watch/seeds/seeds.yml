@@ -1,0 +1,10 @@
+version: 2
+
+seeds:
+  - name: search_term_categories
+    description: Maps each tracked search term to a reporting category. Keep in sync with config/search_terms.yml.
+    columns:
+      - name: search_term
+        data_tests: [unique, not_null]
+      - name: category
+        data_tests: [not_null]

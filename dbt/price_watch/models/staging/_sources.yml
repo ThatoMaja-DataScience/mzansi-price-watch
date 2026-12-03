@@ -1,0 +1,20 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Landed by the Python loader (src/price_watch/load/postgres.py). One partition per source per day.
+    schema: raw
+    tables:
+      - name: listings
+        description: One row per product per search term per day, as seen on Takealot search results.
+        loaded_at_field: loaded_at
+        freshness:
+          warn_after: { count: 26, period: hour }
+          error_after: { count: 50, period: hour }
+        columns:
+          - name: plid
+            data_tests: [not_null]
+          - name: selling_price
+            data_tests: [not_null, positive]
+      - name: load_audit
+        description: One row per load with row and reject counts.

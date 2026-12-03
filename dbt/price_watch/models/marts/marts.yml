@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: fct_daily_prices
+    description: Fact table, one row per product per day. Incremental with a 3-day look-back.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [product_key, snapshot_date]
+    columns:
+      - name: product_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_key
+      - name: selling_price
+        data_tests: [not_null, positive]
+      - name: claimed_discount_pct
+        data_tests:
+          - between:
+              arguments: { min_value: 0, max_value: 100 }
+
+  - name: dim_products
+    description: One row per product with latest attributes and observation span.
+    columns:
+      - name: product_key
+        data_tests: [unique, not_null]
+      - name: category
+        data_tests: [not_null]
+
+  - name: dim_price_history
+    description: SCD type 2 of selling price (valid_from / valid_to / is_current), derived from daily snapshots.
+    columns:
+      - name: price_history_key
+        data_tests: [unique, not_null]
+      - name: selling_price
+        data_tests: [positive]
+
+  - name: mart_discount_integrity
+    description: For every advertised discount, compares the "was" price with the real price history.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [product_key, snapshot_date]
+    columns:
+      - name: verdict
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [genuine_saving, no_real_saving, reference_never_charged, insufficient_history]
+
+  - name: mart_category_daily
+    description: Daily KPIs per category for the dashboard.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [category, snapshot_date]

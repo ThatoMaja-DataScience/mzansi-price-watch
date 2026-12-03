@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+
+# data never goes in main; real snapshots live on the `data` branch
+data/
+.ci-lake/
+
+# dbt
+dbt/price_watch/target/
+dbt/price_watch/logs/
+dbt/price_watch/dbt_packages/
+dbt/price_watch/.user.yml
+logs/

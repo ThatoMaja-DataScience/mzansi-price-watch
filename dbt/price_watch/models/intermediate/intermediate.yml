@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: int_product_daily
+    description: One row per product per day, de-duplicated across search terms.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [product_key, snapshot_date]
+    columns:
+      - name: category
+        data_tests: [not_null]
+  - name: int_product_daily_changes
+    description: int_product_daily plus day-over-day price change columns.
