@@ -5,11 +5,14 @@ collects Takealot prices every day, builds a tested dimensional warehouse with d
 every advertised "was R1,499, now R999" claim against the product's actual price history.
 
 [![CI](https://github.com/ThatoMaja-DataScience/mzansi-price-watch/actions/workflows/ci.yml/badge.svg)](https://github.com/ThatoMaja-DataScience/mzansi-price-watch/actions/workflows/ci.yml)
+[![Daily pipeline](https://github.com/ThatoMaja-DataScience/mzansi-price-watch/actions/workflows/daily.yml/badge.svg)](https://github.com/ThatoMaja-DataScience/mzansi-price-watch/actions/workflows/daily.yml)
 ![Python](https://img.shields.io/badge/python-3.12-blue) ![dbt](https://img.shields.io/badge/dbt-1.x-orange)
-![Airflow](https://img.shields.io/badge/airflow-3.1-017CEE) ![Postgres](https://img.shields.io/badge/postgres-16-336791)
+![DuckDB](https://img.shields.io/badge/duckdb-warehouse-yellow) ![Postgres](https://img.shields.io/badge/postgres-optional-336791)
+
+**▶ Live dashboard:** _add your Streamlit link here after deploying (see [Deploy the dashboard](#deploy-the-dashboard))_
 
 ![Dashboard](docs/img/dashboard.png)
-<sub>The screenshot shows the built-in synthetic demo data. Real runs show live Takealot products.</sub>
+<sub>The screenshot shows the built-in synthetic demo data. The live dashboard shows real Takealot products.</sub>
 
 ---
 
@@ -29,74 +32,83 @@ and judges each claim:
 
 ## Architecture
 
+It runs in production on GitHub Actions with no servers, and every part can also run locally.
+
 ```mermaid
 flowchart LR
-    subgraph Source
-        T[Takealot public<br/>search JSON]
-    end
-    subgraph Ingestion["Python (src/price_watch)"]
+    T[Takealot public<br/>search JSON]
+    subgraph GHA["GitHub Actions · daily 05:30 SAST"]
         E[extract<br/>cursor paging, retries,<br/>rate limiting]
         X[transform<br/>pydantic validation,<br/>reject tracking]
         L[load<br/>idempotent<br/>partition replace]
+        B[dbt build<br/>models + 30+ tests]
     end
-    subgraph Lake["Data lake: MinIO / S3 / local"]
-        R[(raw/<br/>gzipped JSON)]
-        C[(curated/<br/>Parquet)]
-    end
-    subgraph Warehouse["Postgres + dbt"]
-        RAW[(raw.listings)]
-        STG[staging]
-        INT[intermediate]
-        M[marts<br/>fct / dim / SCD2 /<br/>discount integrity]
-    end
-    D[Streamlit<br/>dashboard]
-    A{{Airflow 3<br/>daily 05:30 SAST}}
+    D[(data branch<br/>curated Parquet<br/>= full history)]
+    W[(warehouse.duckdb<br/>published as a<br/>release asset)]
+    S[Streamlit Cloud<br/>live dashboard]
 
-    T --> E --> R --> X --> C --> L --> RAW --> STG --> INT --> M --> D
-    A -.orchestrates.-> E & X & L & M
+    T --> E --> X --> D --> L --> B --> W --> S
 ```
 
 | Layer | Tooling | What it shows an employer |
 |---|---|---|
 | Ingestion | `requests`, `tenacity`, `pydantic` | API pagination, retries with back-off, polite rate limiting, schema-change detection, validation with reject tracking |
-| Lake | MinIO-compatible S3 (pgsty/minio), Parquet, Hive partitions | Raw/curated zones, replayability, cloud-portable storage |
-| Load | Postgres, `psycopg2` | Idempotent loads (delete + insert in one transaction), load auditing |
-| Transform | dbt Core | Staging → intermediate → marts, incremental fact, SCD type 2, snapshots, 30+ data tests, source freshness, exposures, docs and lineage |
-| Orchestration | Airflow 3 (TaskFlow API) | Scheduling, retries, task isolation, re-runnable steps |
-| Quality | pytest, dbt tests, ruff, GitHub Actions | Unit and integration tests against a real Postgres, CI on every push |
-| Serving | Streamlit + Altair | A product someone can actually use |
+| Lake | Parquet, Hive-style partitions, raw/curated zones | Replayable history, cloud-portable layout |
+| Load | DuckDB (default) or Postgres | Idempotent loads (delete + insert in one transaction), load auditing |
+| Transform | dbt Core | Staging → intermediate → marts, incremental fact, SCD type 2, snapshots, 30+ data tests, exposures, docs and lineage |
+| Orchestration | GitHub Actions (default) or Airflow 3 | Scheduling, quality gates (no publish if a test fails), re-runnable steps |
+| Quality | pytest, dbt tests, ruff, CI on two warehouses | The same dbt project passes on DuckDB **and** Postgres |
+| Serving | Streamlit + Altair on Streamlit Community Cloud | A public product someone can actually use |
 
-## Quick start
+## Quick start (no Docker)
 
-**Option A: everything in Docker** (Postgres, MinIO, Airflow, dashboard)
-
-```bash
-cp .env.example .env            # on Linux: set AIRFLOW_UID=$(id -u)
-make up
-# Airflow   http://localhost:8080  -> trigger "price_watch_daily"
-# MinIO     http://localhost:9001  (minio / minio-secret) -> see raw and curated zones
-# Dashboard http://localhost:8501
-```
-
-**Option B: just Python + a Postgres** (fastest way to see it work)
+You only need Python 3.11+.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-make install
-docker compose up -d postgres          # or point PW_PG_DSN at any Postgres
-price-watch run                        # scrape today's prices -> lake -> warehouse
-make dbt                               # build models + run all data tests
-make dashboard
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev,dbt,dashboard]"
+
+price-watch run                    # scrape today's prices -> data/lake -> data/warehouse.duckdb
+cd dbt/price_watch && dbt build --profiles-dir . && cd ../..
+streamlit run dashboard/app.py     # http://localhost:8501
 ```
+
+On macOS or Linux, the Makefile shortens this to `make install`, `make pipeline` and `make dashboard`.
 
 **See a month of history straight away:** real history builds one day at a time, so
-`make demo` loads 35 days of *synthetic* data with every pricing scenario (genuine sale,
-inflated reference, hike-then-sale, stock-out, stable). Synthetic rows use their own source
-name and are excluded from the marts unless you opt in, so they never mix with real data.
+`price-watch demo --days 35` followed by `dbt build --vars '{include_synthetic: true}'` loads
+35 days of *synthetic* data covering every pricing scenario. Synthetic rows use their own
+source name and are excluded unless you opt in, so they never mix with real data.
 
-**Collect real data while your laptop is off:** enable `.github/workflows/collect.yml`.
-It runs daily on GitHub Actions and commits that day's Parquet file (about 100 KB) to a
-`data` branch. `make pull-data` loads it all into your warehouse.
+**Use the real history locally:** `make download` fetches the warehouse the daily pipeline
+published. `make pull-data` copies every curated day from the `data` branch and reloads it.
+
+## Run it in production (free)
+
+1. **Push the repo to GitHub.** The [Daily pipeline](.github/workflows/daily.yml) workflow runs
+   every morning. Trigger the first run by hand from **Actions → Daily pipeline → Run workflow**.
+2. Each run scrapes today's prices and appends the curated Parquet file to the `data` branch.
+   It then rebuilds the warehouse from all history and runs every dbt test. Only if they all
+   pass does it publish `warehouse.duckdb` to the `data-latest` release. Each run's summary page
+   shows the day's verdict counts.
+
+### Deploy the dashboard
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub.
+2. **Create app**, then choose this repo, branch `main`, and main file `dashboard/app.py`.
+3. Deploy. The app downloads the latest published warehouse, refreshing hourly, so it updates every day by itself.
+4. Paste the app's URL at the top of this README and on your CV.
+
+## Optional: the full Docker stack
+
+The same pipeline also runs as a classic platform with Postgres, MinIO (S3-compatible storage),
+Airflow 3 and Streamlit:
+
+```bash
+cp .env.example .env               # on Linux: set AIRFLOW_UID=$(id -u)
+docker compose up -d --build
+# Airflow http://localhost:8080 · MinIO http://localhost:9001 · Dashboard http://localhost:8501
+```
 
 ## Data model
 
@@ -126,35 +138,36 @@ Short write-ups of the trade-offs are in [`docs/adr/`](docs/adr):
 2. [Derive SCD2 price history from daily snapshots, not dbt snapshots](docs/adr/0002-scd2-from-daily-snapshots.md)
 3. [Idempotent partition-replace loads](docs/adr/0003-idempotent-loads.md)
 4. [Responsible collection](docs/adr/0004-responsible-collection.md)
+5. [Serverless by default, Docker stack optional](docs/adr/0005-serverless-by-default.md)
 
 ## Project layout
 
 ```
 ├── src/price_watch/     extract/ storage/ transform/ load/ pipeline.py cli.py synthetic.py
 ├── dbt/price_watch/     models/{staging,intermediate,marts} snapshots/ seeds/ tests/ macros/
-├── dags/                Airflow DAG
-├── dashboard/           Streamlit app
+├── dashboard/           Streamlit app (+ requirements.txt for Streamlit Cloud)
+├── .github/workflows/   daily.yml (production pipeline), ci.yml (tests on DuckDB + Postgres)
+├── dags/                Airflow DAG (Docker stack)
 ├── tests/               unit/ integration/ fixtures/
 ├── config/              search_terms.yml (what to track)
-├── docker/ docker-compose.yml Makefile
 └── docs/                ADRs, data dictionary, extension guide
 ```
 
 ## Testing
 
 ```bash
-make test     # 17 pytest tests; integration tests run when PW_PG_DSN is set
-make lint
-make demo     # full dbt build + 30+ data tests on 35 days of synthetic data
+pytest -q        # 19 tests; Postgres integration tests run when PW_PG_DSN is set
+ruff check .
+make demo        # full dbt build + 30+ data tests on 35 days of synthetic data
 ```
 
-CI runs all of this on every push against a Postgres service container, builds dbt twice
-to prove idempotency, checks the verdicts on the synthetic scenarios, and parses the Airflow DAG.
+CI runs everything on both DuckDB and Postgres, builds dbt twice to prove idempotency, checks the
+verdicts on the synthetic scenarios, and parses the Airflow DAG.
 
 ## Extending it
 
 - **Add Bash (TFG) as a second retailer**: implement one connector class; see [`docs/extending.md`](docs/extending.md)
-- **Move to the cloud**: swap MinIO for S3 or Azure Blob (ADLS) and Postgres for a managed warehouse; the lake layout and dbt models are unchanged
+- **Move to a cloud warehouse**: point dbt at MotherDuck, Postgres, Snowflake or BigQuery; the models are standard SQL
 - **Alerting**: post a daily Slack or email digest of new "never charged" claims
 
 ## Responsible use

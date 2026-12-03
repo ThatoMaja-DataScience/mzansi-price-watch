@@ -23,7 +23,9 @@ class Settings:
     lake_backend: str
     lake_root: str
     s3_endpoint_url: str | None
-    # Warehouse
+    # Warehouse: "duckdb" (default, a single file) or "postgres" (the Docker setup)
+    warehouse: str
+    duckdb_path: str
     pg_dsn: str
     # Polite scraping
     request_delay_s: float
@@ -37,6 +39,9 @@ class Settings:
             lake_backend=os.getenv("PW_LAKE_BACKEND", "local"),
             lake_root=os.getenv("PW_LAKE_ROOT", str(PROJECT_ROOT / "data" / "lake")),
             s3_endpoint_url=os.getenv("PW_S3_ENDPOINT_URL") or None,
+            warehouse=os.getenv("PW_WAREHOUSE", "duckdb"),
+            duckdb_path=os.getenv("PW_DUCKDB_PATH",
+                                  str(PROJECT_ROOT / "data" / "warehouse.duckdb")),
             pg_dsn=os.getenv(
                 "PW_PG_DSN", "postgresql://warehouse:warehouse@localhost:5432/warehouse"
             ),

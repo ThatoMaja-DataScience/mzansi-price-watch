@@ -16,7 +16,7 @@ import pandas as pd
 
 from price_watch.config import Settings, load_search_terms
 from price_watch.extract import Source, TakealotClient
-from price_watch.load import PostgresLoader
+from price_watch.load import loader_from_settings
 from price_watch.storage import Lake, curated_key, lake_from_settings, raw_key
 from price_watch.storage.lake import raw_prefix
 from price_watch.transform import flatten_envelope
@@ -97,9 +97,9 @@ def transform(settings: Settings, snapshot_date: date, source_name: str = "takea
 
 
 def load(settings: Settings, snapshot_date: date, source_name: str = "takealot",
-         lake: Lake | None = None, loader: PostgresLoader | None = None) -> StepResult:
+         lake: Lake | None = None, loader=None) -> StepResult:
     lake = lake or lake_from_settings(settings)
-    loader = loader or PostgresLoader(settings.pg_dsn)
+    loader = loader or loader_from_settings(settings)
     key = curated_key(source_name, snapshot_date)
     df = pd.read_parquet(io.BytesIO(lake.get_bytes(key)))
     rejects_key = key.replace("listings.parquet", "rejects.json")

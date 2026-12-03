@@ -1,0 +1,5 @@
+# Used by Streamlit Community Cloud to run the hosted dashboard.
+streamlit>=1.45
+duckdb>=1.1
+pandas>=2.1
+altair>=5

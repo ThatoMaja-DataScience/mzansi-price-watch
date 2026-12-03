@@ -7,6 +7,7 @@ x-pw-env: &pw-env
   AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
   AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minio-secret}
   AWS_DEFAULT_REGION: af-south-1
+  PW_WAREHOUSE: postgres
   PW_PG_DSN: postgresql://warehouse:${WAREHOUSE_PASSWORD:-warehouse}@postgres:5432/warehouse
   PW_PG_HOST: postgres
   PW_PG_USER: warehouse

@@ -1,20 +1,37 @@
 """Mzansi Price Watch dashboard. Reads only from the dbt marts schema.
 
     streamlit run dashboard/app.py
+
+Where the data comes from (first match wins):
+  PW_WAREHOUSE=postgres     the Docker setup's Postgres (PW_PG_DSN)
+  PW_DUCKDB_PATH / data/    a local DuckDB file built by `make dbt`
+  PW_DATA_URL               the DuckDB file the daily GitHub Action publishes as a release
+                            asset; this is what the hosted Streamlit Cloud app uses
 """
 
 from __future__ import annotations
 
 import os
+import re
+import tempfile
+import urllib.request
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
-from sqlalchemy import create_engine, text
 
 st.set_page_config(page_title="Mzansi Price Watch", page_icon="🛒", layout="wide")
 
+ROOT = Path(__file__).resolve().parents[1]
+WAREHOUSE = os.getenv("PW_WAREHOUSE", "duckdb")
 DSN = os.getenv("PW_PG_DSN", "postgresql://warehouse:warehouse@localhost:5432/warehouse")
+DUCKDB_PATH = Path(os.getenv("PW_DUCKDB_PATH", ROOT / "data" / "warehouse.duckdb"))
+DATA_URL = os.getenv(
+    "PW_DATA_URL",
+    "https://github.com/ThatoMaja-DataScience/mzansi-price-watch/releases/download/"
+    "data-latest/warehouse.duckdb",
+)
 VERDICT_LABELS = {
     "genuine_saving": "Genuine saving",
     "no_real_saving": "No real saving",
@@ -24,15 +41,32 @@ VERDICT_LABELS = {
 VERDICT_COLOURS = ["#2a9d8f", "#e9c46a", "#e76f51", "#adb5bd"]
 
 
-@st.cache_resource
-def engine():
-    return create_engine(DSN.replace("postgresql://", "postgresql+psycopg2://", 1))
+@st.cache_resource(ttl=3600)
+def duckdb_file() -> str:
+    """Use the local warehouse if it exists, otherwise download the published one
+    (re-downloaded at most once an hour, so the hosted app picks up each daily build)."""
+    if DUCKDB_PATH.exists():
+        return str(DUCKDB_PATH)
+    target = Path(tempfile.gettempdir()) / "price_watch" / "warehouse.duckdb"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    urllib.request.urlretrieve(DATA_URL, target)
+    return str(target)
 
 
 @st.cache_data(ttl=600)
 def query(sql: str, **params) -> pd.DataFrame:
-    with engine().connect() as conn:
-        return pd.read_sql(text(sql), conn, params=params)
+    if WAREHOUSE == "postgres":
+        from sqlalchemy import create_engine, text
+
+        engine = create_engine(DSN.replace("postgresql://", "postgresql+psycopg2://", 1))
+        with engine.connect() as conn:
+            return pd.read_sql(text(sql), conn, params=params)
+    import duckdb
+
+    # Same SQL for both engines: rewrite :name parameters to DuckDB's $name style.
+    duck_sql = re.sub(r"(?<!:):(\w+)", r"$\1", sql)
+    with duckdb.connect(duckdb_file(), read_only=True) as con:
+        return con.execute(duck_sql, params).df()
 
 
 st.title("🛒 Mzansi Price Watch")
@@ -42,7 +76,8 @@ try:
     latest = query("select max(snapshot_date) as d, min(snapshot_date) as first "
                    "from marts.fct_daily_prices")
 except Exception as exc:  # warehouse not built yet
-    st.error(f"Can't read the marts yet. Run the pipeline and `dbt build` first.\n\n{exc}")
+    st.error("Can't read the marts yet. Run `price-watch run` and `make dbt` first, or wait "
+             f"for the first daily GitHub Action to publish data.\n\n{exc}")
     st.stop()
 
 latest_day, first_day = latest.loc[0, "d"], latest.loc[0, "first"]

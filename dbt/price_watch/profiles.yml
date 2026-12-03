@@ -1,7 +1,13 @@
 price_watch:
-  target: dev
+  # duckdb (default): a single file, no server. postgres: the Docker setup.
+  target: "{{ env_var('PW_WAREHOUSE', 'duckdb') }}"
   outputs:
-    dev:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('PW_DUCKDB_PATH', '../../data/warehouse.duckdb') }}"
+      schema: analytics
+      threads: 4
+    postgres:
       type: postgres
       host: "{{ env_var('PW_PG_HOST', 'localhost') }}"
       port: "{{ env_var('PW_PG_PORT', '5432') | int }}"

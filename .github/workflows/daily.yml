@@ -1,0 +1,98 @@
+# The production pipeline. It runs entirely on GitHub Actions: no server, no Docker.
+#
+#   05:30 SAST every day
+#   1. scrape today's Takealot prices          -> lake/raw + lake/curated (Parquet)
+#   2. commit today's curated file             -> `data` branch (the permanent history)
+#   3. load every day into DuckDB + dbt build  -> all models and data tests must pass
+#   4. publish warehouse.duckdb                -> release `data-latest`, read by the live dashboard
+#
+# If any dbt test fails, step 4 is skipped, so the dashboard never shows unchecked data.
+name: Daily pipeline
+
+on:
+  schedule:
+    - cron: "30 3 * * *"   # 03:30 UTC = 05:30 SAST
+  workflow_dispatch:
+    inputs:
+      skip_extract:
+        description: "Rebuild from stored history only (don't scrape today)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: daily-pipeline
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PW_LAKE_BACKEND: local
+      PW_LAKE_ROOT: ${{ github.workspace }}/lake
+      PW_WAREHOUSE: duckdb
+      PW_DUCKDB_PATH: ${{ github.workspace }}/warehouse.duckdb
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dbt]"
+
+      - name: Check out stored history (data branch)
+        run: |
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch origin data:data
+            git worktree add lake data
+          else
+            git worktree add --orphan -b data lake
+          fi
+
+      - name: Scrape today's prices
+        if: ${{ !inputs.skip_extract }}
+        run: |
+          D=$(TZ=Africa/Johannesburg date +%F)
+          price-watch extract --date "$D"
+          price-watch transform --date "$D"
+
+      - name: Save today's curated file to the data branch
+        if: ${{ !inputs.skip_extract }}
+        working-directory: lake
+        run: |
+          git config user.name  "price-watch-bot"
+          git config user.email "price-watch-bot@users.noreply.github.com"
+          git add curated
+          git commit -m "data: takealot snapshot $(TZ=Africa/Johannesburg date +%F)" || echo "nothing new"
+          git push origin data
+
+      - name: Load all history and build the warehouse (models + tests)
+        run: |
+          price-watch reload-all
+          cd dbt/price_watch
+          dbt build --profiles-dir .
+
+      - name: Publish the warehouse for the dashboard
+        run: |
+          gh release view data-latest > /dev/null 2>&1 || gh release create data-latest \
+            --title "Latest warehouse" --latest=false \
+            --notes "Rebuilt every day by the Daily pipeline workflow. warehouse.duckdb holds the dbt marts; open it with DuckDB."
+          gh release upload data-latest warehouse.duckdb --clobber
+
+      - name: Summary
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import duckdb, os
+          con = duckdb.connect(os.environ["PW_DUCKDB_PATH"], read_only=True)
+          d, days, products = con.execute("select max(snapshot_date), count(distinct snapshot_date), "
+                                      "count(distinct product_key) from marts.fct_daily_prices").fetchone()
+          print(f"### Mzansi Price Watch\n\nLatest day **{d}**, {days} day(s) of history, {products:,} products.\n")
+          print("| Verdict | Claims today |\n|---|---|")
+          for v, n in con.execute("select verdict, count(*) from marts.mart_discount_integrity "
+                              "where snapshot_date = (select max(snapshot_date) from marts.mart_discount_integrity) "
+                              "group by 1 order by 2 desc").fetchall():
+              print(f"| {v} | {n} |")
+          EOF

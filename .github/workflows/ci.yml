@@ -6,8 +6,12 @@ on:
   pull_request:
 
 jobs:
-  lint-and-test:
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        warehouse: [duckdb, postgres]   # the same dbt project must pass on both
     services:
       postgres:
         image: postgres:16
@@ -19,7 +23,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U warehouse" --health-interval 5s --health-retries 10
     env:
+      PW_WAREHOUSE: ${{ matrix.warehouse }}
       PW_PG_DSN: postgresql://warehouse:warehouse@localhost:5432/warehouse
+      PW_DUCKDB_PATH: ${{ github.workspace }}/ci.duckdb
       PW_LAKE_BACKEND: local
       PW_LAKE_ROOT: ${{ github.workspace }}/.ci-lake
     steps:
@@ -41,24 +47,35 @@ jobs:
       - name: Load 35 days of synthetic history (no network needed)
         run: price-watch demo --days 35
 
-      - name: dbt build (models, snapshot, all data tests)
+      - name: dbt build (models, snapshot, all data tests), twice to prove idempotency
         working-directory: dbt/price_watch
         run: |
           dbt build --profiles-dir . --vars '{include_synthetic: true}'
-          # Second run proves the incremental model and snapshot are idempotent.
           dbt build --profiles-dir . --vars '{include_synthetic: true}'
 
       - name: Check discount verdicts match the designed scenarios
+        if: matrix.warehouse == 'duckdb'
         run: |
-          psql "$PW_PG_DSN" -v ON_ERROR_STOP=1 -c "
-            do \$\$ begin
-              if (select count(distinct verdict) from marts.mart_discount_integrity
-                  where snapshot_date = (select max(snapshot_date) from marts.mart_discount_integrity)) <> 3
-              then raise exception 'expected 3 verdict types on the latest day'; end if;
-            end \$\$;"
+          python - <<'EOF'
+          import duckdb, os
+          con = duckdb.connect(os.environ["PW_DUCKDB_PATH"], read_only=True)
+          got = dict(con.execute("select verdict, count(*) from marts.mart_discount_integrity "
+                             "where snapshot_date = (select max(snapshot_date) from marts.mart_discount_integrity) "
+                             "group by 1").fetchall())
+          expected = {"genuine_saving": 4, "no_real_saving": 4, "reference_never_charged": 4}
+          assert got == expected, got
+          print("verdicts OK:", got)
+          EOF
 
-      - name: Parse the Airflow DAG
+  airflow-dag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Parse the Airflow DAG (used by the optional Docker setup)
         run: |
-          pip install "apache-airflow==3.1.0" apache-airflow-providers-standard \
+          pip install -e . "apache-airflow==3.1.0" apache-airflow-providers-standard \
             --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.1.0/constraints-3.12.txt"
           python -c "from airflow.models.dagbag import DagBag; b = DagBag('dags', include_examples=False); assert not b.import_errors, b.import_errors; print(list(b.dags))"
